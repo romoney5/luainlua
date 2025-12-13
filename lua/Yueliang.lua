@@ -4076,7 +4076,7 @@ function luaY:continuestat(ls)
 	--int upval = 0;
 	luaX:next(ls);  -- skip CONTINUE
 	while (bl and not bl.isbreakable) do
-		//upval |= bl->upval;     // AK: ADDITION (would this fix forbody probs?)
+		--upval |= bl->upval;     -- AK: ADDITION (would this fix forbody probs?)
 		bl = bl.previous;
 	end
 	if not bl
