@@ -1,6 +1,6 @@
 local loadstring = dofile("Loadstring.lua")
 
---player as input, lua source, load a lua for it (allows for hooks and commands to be added)
+--player as input, lua source
 local function LuaInLua_Run(player, src)
 	local chunk, msg = loadstring(src)
 	
