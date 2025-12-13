@@ -4049,14 +4049,17 @@ end
 -- parse a break statement
 -- * used in statements()
 ------------------------------------------------------------------------
-function luaY:breakstat(ls)
+--romoney5: blua supports break N
+function luaY:breakstat(ls, n)
 	-- stat -> BREAK
 	local fs = ls.fs
 	local bl = fs.bl
 	local upval = false
-	while bl and not bl.isbreakable do
+	--romoney5: blua supports break N
+	while bl and (not bl.isbreakable or n >= 0) do
 		if bl.upval then upval = true end
 		bl = bl.previous
+		n = n - 1
 	end
 	if not bl then
 		luaX:syntaxerror(ls, "no loop to break")
@@ -4079,7 +4082,7 @@ function luaY:continuestat(ls)
 		--upval |= bl->upval;     -- AK: ADDITION (would this fix forbody probs?)
 		bl = bl.previous;
 	end
-	if not bl
+	if not bl then
 		luaX:syntaxerror(ls, "no loop to continue")
 	end
 	
@@ -4134,7 +4137,8 @@ function luaY:repeatstat(ls, line)
 		self:leaveblock(fs)  -- finish scope
 		luaK:patchlist(ls.fs, condexit, repeat_init)  -- close the loop
 	else  -- complete semantics when there are upvalues
-		self:breakstat(ls)  -- if condition then break
+		--romoney5: blua supports break N
+		self:breakstat(ls, 1)  -- if condition then break
 		luaK:patchtohere(ls.fs, condexit)  -- else...
 		self:leaveblock(fs)  -- finish scope...
 		luaK:patchlist(ls.fs, luaK:jump(fs), repeat_init)  -- and repeat
@@ -4170,7 +4174,7 @@ function luaY:forbody(ls, base, line, nvars, isnum)
 	self:adjustlocalvars(ls, nvars)
 	luaK:reserveregs(fs, nvars)
 	self:block(ls)
-	luaK_patchtohere(fs, bl.previous.continuelist) --romoney5: blua supports continue
+	luaK:patchtohere(fs, bl.previous.continuelist) --romoney5: blua supports continue
 	self:leaveblock(fs)  -- end of scope for declared variables
 	luaK:patchtohere(fs, prep)
 	local endfor = isnum and luaK:codeAsBx(fs, "OP_FORLOOP", base, luaK.NO_JUMP)
@@ -4469,7 +4473,12 @@ function luaY:statement(ls)
 		return true  -- must be last statement
 	elseif c == "TK_BREAK" then  -- stat -> breakstat
 		luaX:next(ls)  -- skip BREAK
-		self:breakstat(ls)
+		--romoney5: blua supports break N
+		if self:testnext(ls, "TK_NUMBER") then
+			self:breakstat(ls, tonumber(ls.t.seminfo))
+		else
+			self:breakstat(ls, 1)
+		end
 		return true  -- must be last statement
 	--romoney5: blua supports continue
 	elseif c == "TK_CONTINUE"
