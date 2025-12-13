@@ -774,7 +774,8 @@ function luaX:llex(ls, Token)
 			if c ~= "^" then return "^"
 			else self:nextc(ls); return "TK_XOR" end
 			----------------------------------------------------------------
-		elseif c == "~" then
+		--romoney5: blua supports !=
+		elseif c == "~" or c == "!" then
 			c = self:nextc(ls)
 			if c ~= "=" then return "~"
 			else self:nextc(ls); return "TK_NE" end
