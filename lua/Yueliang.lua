@@ -174,9 +174,11 @@ end
 -- terminal symbols denoted by reserved words: TK_AND to TK_WHILE
 -- other terminal symbols: TK_NAME to TK_EOS
 --romoney5: blua supports bitwise functions
+--romoney5: blua supports continue
 luaX.RESERVED = [[
 TK_AND and
 TK_BREAK break
+TK_CONTINUE continue
 TK_DO do
 TK_ELSE else
 TK_ELSEIF elseif
@@ -2893,6 +2895,8 @@ end
 -- struct BlockCnt:
 --   previous  -- chain (table: BlockCnt)
 --   breaklist  -- list of jumps out of this loop
+--romoney5: blua supports continue
+--   continuelist
 --   nactvar  -- # active local variables outside the breakable structure
 --   upval  -- true if some variable in the block is an upvalue (boolean)
 --   isbreakable  -- true if 'block' is a loop (boolean)
@@ -3212,6 +3216,7 @@ end
 ------------------------------------------------------------------------
 function luaY:enterblock(fs, bl, isbreakable)
 	bl.breaklist = luaK.NO_JUMP
+	bl.continuelist = luaK.NO_JUMP --romoney5: blua supports continue
 	bl.isbreakable = isbreakable
 	bl.nactvar = fs.nactvar
 	bl.upval = false
@@ -4062,6 +4067,30 @@ function luaY:breakstat(ls)
 	bl.breaklist = luaK:concat(fs, bl.breaklist, luaK:jump(fs))
 end
 
+--romoney5: blua supports continue
+function luaY:continuestat(ls)
+	-- stat -> CONTINUE
+	local fs = ls.fs;
+	local bl = fs.bl;
+	-- TBD: Not sure if also continue should have the upvalue check? Original patch had not.
+	--int upval = 0;
+	luaX:next(ls);  -- skip CONTINUE
+	while (bl and not bl.isbreakable) do
+		//upval |= bl->upval;     // AK: ADDITION (would this fix forbody probs?)
+		bl = bl.previous;
+	end
+	if not bl
+		luaX:syntaxerror(ls, "no loop to continue")
+	end
+	
+	--if (upval)    --AK: experimental
+	--  luaK_codeABC(fs, OP_CLOSE, bl->nactvar, 0, 0);
+	
+	luaK:concat(fs, bl.continuelist, luaK:jump(fs))
+	
+	--fprintf( stderr, "continue: bl->continuelist=%d %p %p\n", bl->continuelist, bl, bl->previous );
+end
+
 ------------------------------------------------------------------------
 -- parse a while-do control structure, body processed by block()
 -- * with dynamic array sizes, MAXEXPWHILE + EXTRAEXP limits imposed by
@@ -4079,6 +4108,7 @@ function luaY:whilestat(ls, line)
 	self:testnext(ls, "TK_DO") --romoney5: blua uses testnext for then/do, rather than checknext
 	self:block(ls)
 	luaK:patchlist(fs, luaK:jump(fs), whileinit)
+	luaK:patchlist(fs, luaK:jump(fs), bl.continuelist) --romoney5: blua supports continue
 	self:check_match(ls, "TK_END", "TK_WHILE", line)
 	self:leaveblock(fs)
 	luaK:patchtohere(fs, condexit)  -- false conditions finish the loop
@@ -4097,6 +4127,7 @@ function luaY:repeatstat(ls, line)
 	self:enterblock(fs, bl2, false)  -- scope block
 	luaX:next(ls)  -- skip REPEAT
 	self:chunk(ls)
+	luaK:patchtohere(fs, bl1.continuelist) --romoney5: blua supports continue
 	self:check_match(ls, "TK_UNTIL", "TK_REPEAT", line)
 	local condexit = self:cond(ls)  -- read condition (inside scope block)
 	if not bl2.upval then  -- no upvalues?
@@ -4139,6 +4170,7 @@ function luaY:forbody(ls, base, line, nvars, isnum)
 	self:adjustlocalvars(ls, nvars)
 	luaK:reserveregs(fs, nvars)
 	self:block(ls)
+	luaK_patchtohere(fs, bl.previous.continuelist) --romoney5: blua supports continue
 	self:leaveblock(fs)  -- end of scope for declared variables
 	luaK:patchtohere(fs, prep)
 	local endfor = isnum and luaK:codeAsBx(fs, "OP_FORLOOP", base, luaK.NO_JUMP)
@@ -4439,6 +4471,10 @@ function luaY:statement(ls)
 		luaX:next(ls)  -- skip BREAK
 		self:breakstat(ls)
 		return true  -- must be last statement
+	--romoney5: blua supports continue
+	elseif c == "TK_CONTINUE"
+		self:continuestat(ls)
+		return true
 	else
 		self:exprstat(ls)
 		return false  -- to avoid warnings
