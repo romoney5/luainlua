@@ -444,6 +444,15 @@ function luaX:lookahead(ls)
 	ls.lookahead.token = self:llex(ls, ls.lookahead)
 end
 
+--romoney5: blua supports hex literals + utf8 literals
+function luaX:hex2int(v)
+	if v:byte() <= ("9"):byte()
+		return v:byte() - ("0"):byte()
+	else
+		return v:lower():byte() - ("a"):byte() + 10
+	end
+end
+
 ------------------------------------------------------------------------
 -- gets the next character and returns it
 -- * this is the next() macro in llex.c; see notes at the beginning
@@ -661,6 +670,78 @@ function luaX:read_string(ls, del, Token)
 			if self:currIsNewline(ls) then  -- go through
 				self:save(ls, "\n")
 				self:inclinenumber(ls)
+			--romoney5: blua supports hex literals
+			elseif c == "x" then
+				local ii = 0 --lua
+				c = 0
+				self:nextc(ls)   -- skip 'x'
+				
+				for i = 1, 5 do
+					--isxdigit
+					local ch = ls.current:upper():byte()
+					if not ((ch >= ("0"):byte() and ch <= ("9"):byte()) or (ch >= ("A"):byte() and ch <= ("F"):byte())) then
+						break
+					end
+					
+					ii = i
+					c = (c << 4) | self:hex2int(ls.current)
+					self:nextc(ls)
+				end
+				
+				if ii == 4 then
+					self:save(ls, string.char((c >> 8) & 0xff)) --funny how the code that adds hex literals uses hex literals
+				elseif ii == 2 then
+					self:save(ls, string.char(c & 0xff))
+				else
+					self:lexerror(ls, "escape sequence wrong size (2 or 4 digits)", "TK_STRING")
+				end
+			--romoney5: blua supports utf8 literals
+			elseif c == "u" then
+				local ii = 0 --lua
+				c = 0
+				self:nextc(ls)   -- skip 'x'
+				
+				for i = 1, 7 do
+					--isxdigit
+					local ch = ls.current:upper():byte()
+					if not ((ch >= ("0"):byte() and ch <= ("9"):byte()) or (ch >= ("A"):byte() and ch <= ("F"):byte())) then
+						break
+					end
+					
+					ii = i
+					c = (c << 4) | self:hex2int(ls.current)
+					self:nextc(ls)
+				end
+				
+				if ii ~= 4 and ii ~= 6 then
+					self:lexerror(ls, "escape sequence wrong size (4 or 6 digits)", "TK_STRING")
+				end
+				
+				--[[ http://www.cl.cam.ac.uk/~mgk25/unicode.html#utf-8
+					U-00000000 - U-0000007F:	0xxxxxxx
+					U-00000080 - U-000007FF:	110xxxxx 10xxxxxx
+					U-00000800 - U-0000FFFF:	1110xxxx 10xxxxxx 10xxxxxx
+					U-00010000 - U-001FFFFF:	11110xxx 10xxxxxx 10xxxxxx 10xxxxxx
+					(U-00200000 - U-03FFFFFF:	111110xx 10xxxxxx 10xxxxxx 10xxxxxx 10xxxxxx)
+					(U-04000000 - U-7FFFFFFF:	1111110x 10xxxxxx 10xxxxxx 10xxxxxx 10xxxxxx 10xxxxxx)
+				]]
+				if c <= 0x007f then  // 1-byte
+					self:save(ls, c)
+				elseif c <= 0x000007ff then   // 2-byte
+					self:save(ls, 0xc0 | ((c>>6)&0x1f))
+					self:save(ls, 0x80 | (c&0x3f))
+				elseif c <= 0x0000ffff then   // 3-byte
+					self:save(ls, 0xe0 | ((c>>12)&0x0f))
+					self:save(ls, 0x80 | ((c>>6)&0x3f))
+					self:save(ls, 0x80 | (c&0x3f) )
+				elseif c <= 0x001fffff then   // 4-byte
+					self:save(ls, 0xf0 | ((c>>18)&0x07))
+					self:save(ls, 0x80 | ((c>>12)&0x3f))
+					self:save(ls, 0x80 | ((c>>6)&0x3f))
+					self:save(ls, 0x80 | (c&0x3f))
+				else
+					self:lexerror(ls, "escape sequence too large", "TK_STRING")
+				end
 			elseif c ~= "EOZ" then -- will raise an error next loop
 				-- escapes handling greatly simplified here:
 				local i = string.find("abfnrtv", c, 1, 1)
@@ -4121,14 +4202,14 @@ end
 --romoney5: blua supports continue
 function luaY:continuestat(ls)
 	-- stat -> CONTINUE
-	local fs = ls.fs;
-	local bl = fs.bl;
+	local fs = ls.fs
+	local bl = fs.bl
 	-- TBD: Not sure if also continue should have the upvalue check? Original patch had not.
 	--int upval = 0;
-	luaX:next(ls);  -- skip CONTINUE
+	luaX:next(ls)  -- skip CONTINUE
 	while (bl and not bl.isbreakable) do
 		--upval |= bl->upval;     -- AK: ADDITION (would this fix forbody probs?)
-		bl = bl.previous;
+		bl = bl.previous
 	end
 	if not bl then
 		luaX:syntaxerror(ls, "no loop to continue")
