@@ -16,7 +16,3 @@ rawset(_G, "LuaInLua_Run", LuaInLua_Run)
 COM_AddCommand("runlua", function(player, ...)
 	LuaInLua_Run(player, table.concat({...}, " "))
 end, takis_locallyloading and COM_LOCAL or COM_ADMIN)
-
---tests
-LuaInLua_Run(nil, [[print(a&1)]])--()
-LuaInLua_Run(nil, [[local a = 4 a = $ + 1 print(a)]])--()
