@@ -3568,6 +3568,37 @@ function luaY:body(ls, e, needself, line)
 	self:pushclosure(ls, new_fs, e)
 end
 
+--romoney5: blua supports do end
+--[[AK(12-Jan-06): DO_PATCH "do .. end" same as "function() ... end"
+
+The following functions are shortened versions of 'parlist()' and
+'body()', please compare with them if there's issues.
+]]
+
+function luaY:parlist_empty(ls)
+	local fs = ls.fs
+	local f = fs.f
+	f.is_vararg = 0
+	self:adjustlocalvars(ls, 0 --[[nparams]])
+	f.numparams = fs.nactvar
+	luaK:reserveregs(fs, fs.nactvar)  -- reserve register for parameters
+end
+
+function luaY:body_noparms(ls, e, line)
+	-- body ->  chunk END
+	local new_fs = {}  -- FuncState
+	new_fs.upvalues = {}
+	new_fs.actvar = {}
+	self:open_func(ls, new_fs)
+	new_fs.f.lineDefined = line
+	self:parlist_empty(ls);
+	self:chunk(ls)
+	new_fs.f.lastlinedefined = ls.linenumber
+	self:check_match(ls, "TK_END", "TK_DO" --[["TK_FUNCTION"]], line)
+	self:close_func(ls)
+	self:pushclosure(ls, new_fs, e)
+end
+
 ------------------------------------------------------------------------
 -- parse a list of comma-separated expressions
 -- * used is multiple locations
@@ -3764,6 +3795,11 @@ function luaY:simpleexp(ls, v)
 		self:init_exp(v, "VVARARG", luaK:codeABC(fs, "OP_VARARG", 0, 1, 0))
 	elseif c == "{" then  -- constructor
 		self:constructor(ls, v)
+		return
+	--romoney5: blua supports do end
+	elseif c == "TK_DO" then       -- "do .. end" same as "function() .. end"
+		luaX:next(ls)    -- skip 'do'
+		self:body_noparms(ls, v, ls.linenumber)
 		return
 	elseif c == "TK_FUNCTION" then
 		luaX:next(ls)
