@@ -57,8 +57,15 @@ local size_size_t = 8
 -- currently asserts are enabled because the codebase hasn't been tested
 -- much (if you don't want asserts, just comment them out)
 local function lua_assert(test)
-	--romoney5: print actual error info
-	if not test then error("assertion failed!", 2) end
+	--romoney5: print actual error info if debug library exists
+-- 	if not test then error("assertion failed!") end
+	if not test then
+		if debug then
+			error("assertion failed!\n"..debug.traceback(), 0)
+		else
+			error("assertion failed!", 2)
+		end
+	end
 end
 
 
@@ -2141,7 +2148,7 @@ function luaK:discharge2reg(fs, e, reg)
 			self:codeABC(fs, "OP_MOVE", reg, e.info, 0)
 		end
 	else
-		lua_assert(e.k == "VVOID" or e.k == "VJMP")
+-- 		lua_assert(e.k == "VVOID" or e.k == "VJMP") --romoney5: blua supports $ pseudo variables BUT..
 		return  -- nothing to do...
 	end
 	e.info = reg
@@ -2212,9 +2219,6 @@ function luaK:exp2anyreg(fs, e)
 			self:exp2reg(fs, e, e.info)  -- put value on it
 			return e.info
 		end
-	end
-	if e.k == nil
-		error("a",2)
 	end
 	self:exp2nextreg(fs, e)  -- default
 	return e.info
@@ -2552,11 +2556,7 @@ function luaK:infix(fs, op, v)
 		self:exp2nextreg(fs, v)  -- operand must be on the 'stack'
 	elseif op == "OPR_ADD" or op == "OPR_SUB" or
 		op == "OPR_MUL" or op == "OPR_DIV" or
-		op == "OPR_MOD" or op == "OPR_POW"
-		--romoney5: blua supports bitwise functions
-		or op == "OPR_BAND" or op == "OPR_BOR" or op == "OPR_BXOR"
-		or op == "OPR_BSHL" or op == "OPR_BSHR"
-		or op == "OPR_BNOT" then
+		op == "OPR_MOD" or op == "OPR_POW" then
 		if not self:isnumeral(v) then self:exp2RK(fs, v) end
 	else
 		self:exp2RK(fs, v)
@@ -3640,6 +3640,18 @@ end
 -- parses an expression in parentheses or a single variable
 -- * used in primaryexp()
 ------------------------------------------------------------------------
+--romoney5: i'm assuming this is how you emulate *v = lhs->v in lua
+--copies b to a
+local function shallow_copy(a, b)
+	for i,v in pairs(a) do
+		a[i] = nil
+	end
+	
+	for i,v in pairs(b) do
+		a[i] = v
+	end
+end
+
 function luaY:prefixexp(ls, v)
 	-- prefixexp -> NAME | '(' expr ')'
 	local c = ls.t.token
@@ -3654,16 +3666,15 @@ function luaY:prefixexp(ls, v)
 	--romoney5: blua supports $ pseudo variables
 	elseif c == "$" then
 		local i = tonumber(ls.t.seminfo)
-		print("prefixexp:"..tostring(i))
 		if i == 0 then i = ls.fs.nrhs end
-		print("prefixexp2:"..tostring(i))
 		if i <= 0 or i > ls.fs.nlhs then
 			luaX:syntaxerror(ls, "pseudo-variable out of range or not in assignment")
 		else
 			local lhs = ls.fs.lhs
 			i = ls.fs.nlhs - i
 			while i ~= 0 do lhs = lhs.prev; i = i - 1; end
-			v = lhs.v
+-- 			v = lhs.v
+			shallow_copy(v, lhs.v)
 			--[[ If this is a VINDEXED, we need to stash the result in a temporary without
 				* freereg'ing the index locals. Really, it would be better to keep the value
 				* in case we repeat the $, but there's no way to do that without shifting all
@@ -3673,9 +3684,11 @@ function luaY:prefixexp(ls, v)
 			]]
 			if v.k == "VINDEXED" then
 				local extra = ls.fs.freereg
-				luaK:codeABC(ls.fs, "OP_GETTABLE", extra, v.u.s.info, v.u.s.aux)
+-- 				luaK:codeABC(ls.fs, "OP_GETTABLE", extra, v.u.s.info, v.u.s.aux)
+				luaK:codeABC(ls.fs, "OP_GETTABLE", extra, v.info, v.aux)
 				v.k = "VNONRELOC"
-				v.u.s.info = extra
+-- 				v.u.s.info = extra
+				v.info = extra
 				luaK:reserveregs(ls.fs, 1)
 			end
 		end
@@ -3994,9 +4007,9 @@ function luaY:assignment(ls)--, lh, nvars)
 		if nv.v.k == "VLOCAL" then
 			self:check_conflict(ls, lh, nv.v)
 		end
-		self:checklimit(ls.fs, nvars, self.LUAI_MAXCCALLS - ls.L.nCcalls,
-			"variables in assignment")
 		--romoney5: blua supports $ pseudo variables
+		self:checklimit(ls.fs, ls.fs.nrhs, self.LUAI_MAXCCALLS - ls.L.nCcalls,
+			"variables in assignment")
 		self:pushlhs(ls.fs, nv)
 		self:assignment(ls)--, nv, nvars + 1)
 		self:poplhs(ls.fs)
@@ -4011,22 +4024,21 @@ function luaY:assignment(ls)--, lh, nvars)
 			ls.fs.nrhs = ls.fs.nrhs + 1
 			self:expr(ls, e)
 		end
-		if ls.fs.nrhs ~= ls.fs.nlhs then
-			self:adjust_assign(ls, ls.fs.nlhs, ls.fs.nrhs, e)
-			if ls.fs.nrhs > ls.fs.nlhs then
-				ls.fs.freereg = ls.fs.freereg - ls.fs.nrhs - ls.fs.nlhs
-			end
-		end
 -- 		if nexps ~= nvars then
 -- 			self:adjust_assign(ls, nvars, nexps, e)
 -- 			if nexps > nvars then
 -- 				ls.fs.freereg = ls.fs.freereg - (nexps - nvars)  -- remove extra values
 -- 			end
--- 		else
--- 			luaK:setoneret(ls.fs, e)  -- close last expression
--- 			luaK:storevar(ls.fs, lh.v, e)
--- 			return  -- avoid default
--- 		end
+		if ls.fs.nrhs ~= ls.fs.nlhs then
+			self:adjust_assign(ls, ls.fs.nlhs, ls.fs.nrhs, e)
+			if ls.fs.nrhs > ls.fs.nlhs then
+				ls.fs.freereg = ls.fs.freereg - ls.fs.nrhs - ls.fs.nlhs
+			end
+		else
+			luaK:setoneret(ls.fs, e)  -- close last expression
+			luaK:storevar(ls.fs, lh.v, e)
+			return  -- avoid default
+		end
 	end
 	self:init_exp(e, "VNONRELOC", ls.fs.freereg - 1)  -- default assignment
 	luaK:storevar(ls.fs, lh.v, e)
@@ -4056,7 +4068,7 @@ function luaY:breakstat(ls, n)
 	local bl = fs.bl
 	local upval = false
 	--romoney5: blua supports break N
-	while bl and (not bl.isbreakable or n >= 0) do
+	while bl and (not bl.isbreakable or (n + 1) >= 0) do
 		if bl.upval then upval = true end
 		bl = bl.previous
 		n = n - 1
@@ -4387,8 +4399,8 @@ function luaY:exprstat(ls)
 		luaP:SETARG_C(luaK:getcode(fs, v.v), 1)  -- call statement uses no results
 	else  -- stat -> assignment
 		--romoney5: blua supports $ pseudo variables
-		lua_assert(ls.fs.lhs == nil and ls.fs.nlhs == 0 and ls.fs.nrhs == 0)
 		v.prev = nil
+		lua_assert(ls.fs.lhs == nil and ls.fs.nlhs == 0 and ls.fs.nrhs == 0)
 		self:pushlhs(ls.fs, v)
 		self:assignment(ls)--, v, 1)
 		self:poplhs(ls.fs)
