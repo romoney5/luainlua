@@ -244,6 +244,8 @@ TK_XOR ^^]]
 --   source  -- current source name
 --   decpoint -- locale decimal point
 --   nestlevel  -- level of nested non-terminals
+--romoney5: blua supports \$variable\ string concat
+--   refstr
 ----------------------------------------------------------------------]]
 
 -- luaX.tokens (was luaX_tokens) is now a hash; see luaX:init
@@ -400,6 +402,8 @@ function luaX:setinput(L, ls, z, source)
 	ls.linenumber = 1
 	ls.lastline = 1
 	ls.source = source
+	--romoney5: blua supports \$variable\ string concat
+	ls.refstr = 0
 	self:nextc(ls)  -- read first char
 end
 
@@ -742,6 +746,14 @@ function luaX:read_string(ls, del, Token)
 				else
 					self:lexerror(ls, "escape sequence too large", "TK_STRING")
 				end
+			--romoney5: blua supports \$variable\ string concat
+			elseif c == "$" and del == "\"" then --the two if statements must be combined or else it never FALLS THRU and freezes the game
+				self:save_and_next(ls) -- skip $
+				Token.seminfo = string.sub(ls.buff, 2, -2)
+				ls.refstr = ls.refstr + 1 -- expect '\' anytime soon
+				lua_assert(ls.lookahead.token == "TK_EOS")
+				ls.lookahead.token = "TK_CONCAT"
+				return
 			elseif c ~= "EOZ" then -- will raise an error next loop
 				-- escapes handling greatly simplified here:
 				local i = string.find("abfnrtv", c, 1, 1)
@@ -901,6 +913,12 @@ function luaX:llex(ls, Token)
 			----------------------------------------------------------------
 		elseif c == "EOZ" then
 			return "TK_EOS"
+			----------------------------------------------------------------
+		--romoney5: blua supports \$variable\ string concat
+		elseif c == "\\" and ls.refstr ~= 0 then --the two if statements must be combined or else it never FALLS THRU and freezes the game
+			ls.refstr = ls.refstr - 1
+			ls.current = "\"" -- whacky!
+			return "TK_CONCAT"
 			----------------------------------------------------------------
 		else  -- default
 			if string.find(c, "%s") then
