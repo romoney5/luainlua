@@ -37,22 +37,20 @@
 			- Yueliang 5 (Lua compiler in Lua) - http://yueliang.luaforge.net/
 			- Moonshine (improved version of Yeuliang) - https://github.com/gamesys/moonshine
 ]]
---romoney5: dofile instead of "require"/"waitforchild", no "script"
-local compile = dofile("Yueliang.lua")
-local createExecutable = dofile("FiOne.lua")
+--romoney5: individual rawsets instead of "require"/"waitforchild", no "script"
 -- getfenv().script = nil
 
-return function(source, env)
+rawset(_G, "LuaInLua_loadstring", function(source, env)
 	local executable
 	local env = env or getfenv(2)
 	local name = (env.script and env.script:GetFullName())
 	local ran, failureReason = pcall(function()
-		local compiledBytecode = compile(source, name)
-		executable = createExecutable(compiledBytecode, env)
+		local compiledBytecode = LuaInLua_compile(source, name)
+		executable = LuaInLua_createExecutable(compiledBytecode, env)
 	end)
 	
 	if ran then
 		return setfenv(executable, env)
 	end
 	return nil, failureReason
-end
+end)

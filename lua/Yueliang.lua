@@ -4670,7 +4670,7 @@ local LuaState = {}  -- dummy, not actually used, but retained since
 ------------------------------------------------------------------------
 
 
-return function (source, name)
+rawset(_G, "LuaInLua_compile", function (source, name)
 	name = name or 'compiled-lua'
 	-- luaZ:make_getF returns a file chunk reader
 	-- luaZ:init returns a zio input stream
@@ -4688,4 +4688,4 @@ return function (source, name)
 	-- a string.dump equivalent in returned
 
 	return buff.data
-end
+end)

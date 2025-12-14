@@ -1,8 +1,6 @@
-local loadstring = dofile("Loadstring.lua")
-
 --player as input, lua source
 local function LuaInLua_Run(player, src)
-	local chunk, msg = loadstring(src)
+	local chunk, msg = LuaInLua_loadstring(src)
 	
 	if chunk
 		chunk()

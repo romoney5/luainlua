@@ -1166,6 +1166,6 @@ end
 -- 	OPCODE_T = OPCODE_T,
 -- 	OPCODE_M = OPCODE_M,
 -- }
-return function(bCode, env)
+rawset(_G, "LuaInLua_createExecutable", function(bCode, env)
 	return lua_wrap_state(lua_bc_to_state(bCode), env or getfenv(0))
-end
+end)
